@@ -10,7 +10,7 @@
   <script>
     document.documentElement.dataset.tema = localStorage.getItem("avalie-tema") === "dia" ? "dia" : "noite";
   </script>
-  <link rel="stylesheet" href="styles.css?v=eixo48" />
+  <link rel="stylesheet" href="styles.css?v=capa-projeto1" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body class="capa-ativa">
@@ -27,10 +27,80 @@
     </header>
 
     <section class="capa-hero is-spaece" id="capaHero" aria-label="Capa">
-      <img class="capa-fundo" id="capaFundo" src="assets/capa-spaece-run.jpg" alt="" aria-hidden="true" />
+      <img class="capa-fundo" src="assets/fundo-projeto.jpg" alt="" aria-hidden="true" />
       <div class="capa-palco" id="capaCinco">
+        <div class="capa-projetos" id="capaProjetos" aria-label="Projetos da SME">
+          <article class="capa-projeto s-leitura is-on">
+            <img src="assets/fundo-leitura.jpg" alt="" />
+            <p class="capa-projeto-legenda">
+              <span>Projeto da SME</span>
+              <strong>Roda de leitura</strong>
+              <em>Encontro de leitura nas escolas</em>
+            </p>
+          </article>
+          <article class="capa-projeto s-feira" aria-hidden="true">
+            <img src="assets/fundo-projeto.jpg" alt="" />
+            <p class="capa-projeto-legenda">
+              <span>Projeto da SME</span>
+              <strong>Feira de projetos</strong>
+              <em>Mostra dos trabalhos no pátio</em>
+            </p>
+          </article>
+          <article class="capa-projeto s-escrita" aria-hidden="true">
+            <img src="assets/fundo-escrita.jpg" alt="" />
+            <p class="capa-projeto-legenda">
+              <span>Projeto da SME</span>
+              <strong>Oficina de escrita</strong>
+              <em>Produção de texto na biblioteca</em>
+            </p>
+          </article>
+        </div>
+        <script>
+          (function () {
+            var root = document.getElementById("capaProjetos");
+            if (!root) return;
+            var slides = Array.prototype.slice.call(root.querySelectorAll(".capa-projeto"));
+            if (slides.length < 2) return;
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              root.classList.add("sem-movimento");
+              return;
+            }
+            function shuffle(list) {
+              var a = list.slice();
+              for (var i = a.length - 1; i > 0; i--) {
+                var j = Math.floor(Math.random() * (i + 1));
+                var tmp = a[i];
+                a[i] = a[j];
+                a[j] = tmp;
+              }
+              return a;
+            }
+            function outros(exceto) {
+              var idxs = [];
+              for (var i = 0; i < slides.length; i++) if (i !== exceto) idxs.push(i);
+              return shuffle(idxs);
+            }
+            function mostrar(idx) {
+              slides.forEach(function (el, i) {
+                var ativo = i === idx;
+                el.classList.toggle("is-on", ativo);
+                if (ativo) el.removeAttribute("aria-hidden");
+                else el.setAttribute("aria-hidden", "true");
+              });
+            }
+            var atual = 0;
+            var fila = outros(0);
+            window.setInterval(function () {
+              var palco = document.getElementById("capaCinco");
+              if (palco && palco.hidden) return;
+              if (!fila.length) fila = outros(atual);
+              atual = fila.shift();
+              mostrar(atual);
+            }, 5000);
+          })();
+        </script>
         <div class="capa-marca-mun">
-          <img class="capa-brasao" src="assets/brasao-pacajus.png?v=eixo17" alt="Brasão do município de Pacajus" />
+          <span class="capa-sme" aria-hidden="true">SME</span>
           <h1 class="capa-titulo" tabindex="-1">Secretaria de Educação de Pacajus</h1>
         </div>
         <div class="capa-cinco">
