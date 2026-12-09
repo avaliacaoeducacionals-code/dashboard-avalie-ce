@@ -10,7 +10,7 @@
   <script>
     document.documentElement.dataset.tema = localStorage.getItem("avalie-tema") === "dia" ? "dia" : "noite";
   </script>
-  <link rel="stylesheet" href="styles.css?v=capa-projeto1" />
+  <link rel="stylesheet" href="styles.css?v=material-ano2" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body class="capa-ativa">
@@ -307,6 +307,28 @@
           <button type="button" id="matPaginaVoltar" class="capa-voltar">Voltar</button>
           <h2 id="matPaginaTitulo"></h2>
           <p id="matPaginaTexto"></p>
+          <div id="matApostilasPainel" hidden>
+            <div class="res-card mat-ano-ensino">
+              <label>Ano de ensino
+                <select id="matAnoEnsino"></select>
+              </label>
+            </div>
+            <div id="matGestao" class="res-card mat-gestao" hidden>
+              <form id="matEnvioForm">
+                <h3>Enviar apostila</h3>
+                <label>Nome
+                  <input id="matEnvioNome" type="text" maxlength="160" autocomplete="off" />
+                </label>
+                <label>Arquivo
+                  <input id="matEnvioArquivo" type="file" />
+                </label>
+                <button type="submit" class="capa-btn">Enviar</button>
+                <p id="matEnvioMsg" class="res-erro" role="status"></p>
+              </form>
+            </div>
+            <p id="matListaMsg" class="res-erro" role="alert"></p>
+            <div id="matLista" class="res-card mat-lista"></div>
+          </div>
         </section>
       </div>
 
@@ -1522,6 +1544,7 @@
   <script src="acesso.js?v=eixo48"></script>
   <script src="eixo-login.js?v=eixo38"></script>
   <script src="app.js?v=eixo26"></script>
-  <script src="resultados.js?v=eixo49"></script>
+  <script src="materiais/catalogo.js?v=material-ano2"></script>
+  <script src="resultados.js?v=material-ano2"></script>
 </body>
 </html>

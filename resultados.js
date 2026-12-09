@@ -1143,35 +1143,210 @@
   }
 
   const CHAVE_MATERIAL = "avalie-material";
-  let materialMestre = false;
+  const CHAVE_MATERIAIS = "avalie-materiais";
   const MATERIAIS = {
-    apostilas: {
-      titulo: "Apostilas SME",
-      texto: "As apostilas da SME ainda serão colocadas aqui.",
-    },
+    apostilas: { titulo: "Apostilas SME" },
     banco: {
       titulo: "Banco de questões",
       texto: "O banco de questões ainda será colocado aqui.",
     },
   };
 
+  function lerSessaoMaterial() {
+    try {
+      const bruto = JSON.parse(sessionStorage.getItem(CHAVE_MATERIAL) || "null");
+      if (!bruto || typeof bruto !== "object") return null;
+      const item = buscarLogin(bruto.login);
+      if (item && item.mestre) return { login: item.login, mestre: true };
+      if (bruto.mestre === true && !item) return { login: String(bruto.login || "mestre"), mestre: true };
+      if (item && item.formador) return { login: item.login, escola: item.escola || "", formador: true };
+      if (bruto.formador === true && !(item && !item.formador)) {
+        return { login: String(bruto.login || ""), formador: true };
+      }
+      if (item) return { login: item.login, escola: item.escola || "" };
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function podeEnviarMaterial() {
+    const sessaoMaterial = lerSessaoMaterial();
+    return !!(sessaoMaterial && (sessaoMaterial.mestre || sessaoMaterial.formador));
+  }
+
   function mostrarLoginMaterial() {
     if ($("matLogin")) $("matLogin").hidden = false;
     if ($("matOpcoes")) $("matOpcoes").hidden = true;
     if ($("matPagina")) $("matPagina").hidden = true;
+    if ($("matApostilasPainel")) $("matApostilasPainel").hidden = true;
   }
 
   function mostrarOpcoesMaterial() {
+    if (!lerSessaoMaterial()) {
+      mostrarLoginMaterial();
+      return;
+    }
     if ($("matLogin")) $("matLogin").hidden = true;
     if ($("matOpcoes")) $("matOpcoes").hidden = false;
     if ($("matPagina")) $("matPagina").hidden = true;
+    if ($("matApostilasPainel")) $("matApostilasPainel").hidden = true;
+  }
+
+  function anoEnsinoValido(ano) {
+    const texto = String(ano || "").replace(/\s*ano\s*$/i, "").trim();
+    return ANOS.includes(texto) ? texto : "";
+  }
+
+  function normalizarApostila(item, origem) {
+    if (!item || item.area !== "apostilas" || !item.id) return null;
+    const ano = anoEnsinoValido(item.ano);
+    const nome = String(item.nome || "").trim();
+    if (!ano || !nome || item.origem !== origem) return null;
+    const saida = {
+      id: String(item.id),
+      area: "apostilas",
+      ano,
+      nome,
+      origem,
+    };
+    if (origem === "catalogo" && item.arquivo) saida.arquivo = String(item.arquivo);
+    return saida;
+  }
+
+  function lerMetaMateriais() {
+    try {
+      const bruto = JSON.parse(localStorage.getItem(CHAVE_MATERIAIS) || "{}");
+      const crus = Array.isArray(bruto.itens) ? bruto.itens : [];
+      const itens = crus.map((item) => normalizarApostila(item, "local")).filter(Boolean);
+      const sujo = !Array.isArray(bruto.itens) || crus.length !== itens.length || Array.isArray(bruto.anos);
+      if (sujo) gravarMetaMateriais({ itens });
+      return { itens };
+    } catch (e) {
+      return { itens: [] };
+    }
+  }
+
+  function gravarMetaMateriais(meta) {
+    const itens = (meta.itens || []).map((item) => normalizarApostila(item, "local")).filter(Boolean);
+    localStorage.setItem(CHAVE_MATERIAIS, JSON.stringify({ itens }));
+  }
+
+  function itensCatalogo() {
+    const lista = Array.isArray(window.MATERIAIS) ? window.MATERIAIS : [];
+    return lista.map((item) => normalizarApostila({ ...item, origem: "catalogo" }, "catalogo")).filter(Boolean);
+  }
+
+  function materiaisVisiveis() {
+    const meta = lerMetaMateriais();
+    const catalogo = itensCatalogo();
+    const ids = new Set(meta.itens.map((item) => item.id));
+    return { itens: catalogo.filter((item) => !ids.has(item.id)).concat(meta.itens) };
+  }
+
+  function abrirBaseMateriais() {
+    return new Promise((resolve, reject) => {
+      const pedido = indexedDB.open("avalie-materiais", 1);
+      pedido.onupgradeneeded = () => {
+        const db = pedido.result;
+        if (!db.objectStoreNames.contains("arquivos")) db.createObjectStore("arquivos");
+      };
+      pedido.onsuccess = () => resolve(pedido.result);
+      pedido.onerror = () => reject(pedido.error);
+    });
+  }
+
+  function guardarArquivoLocal(id, blob) {
+    return abrirBaseMateriais().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction("arquivos", "readwrite");
+      tx.objectStore("arquivos").put(blob, id);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    }));
+  }
+
+  function lerArquivoLocal(id) {
+    return abrirBaseMateriais().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction("arquivos", "readonly");
+      const pedido = tx.objectStore("arquivos").get(id);
+      pedido.onsuccess = () => { const blob = pedido.result || null; db.close(); resolve(blob); };
+      pedido.onerror = () => { db.close(); reject(pedido.error); };
+    }));
+  }
+
+  function hrefCatalogo(item) {
+    const bruto = String(item.arquivo || item.nome || "").replace(/\\/g, "/");
+    const base = bruto.split("/").pop();
+    if (!base || base === "." || base === ".." || base.includes("..")) return "";
+    return "materiais/arquivos/" + encodeURIComponent(base);
+  }
+
+  function nomeComExtensao(nome, arquivo) {
+    const base = String(nome || "").trim();
+    const original = arquivo && arquivo.name ? arquivo.name : "";
+    const ponto = original.lastIndexOf(".");
+    const ext = ponto > 0 ? original.slice(ponto) : "";
+    if (!ext || base.toLowerCase().endsWith(ext.toLowerCase())) return base;
+    return base + ext;
+  }
+
+  function preencherAnoEnsino() {
+    const sel = $("matAnoEnsino");
+    if (!sel || sel.dataset.pronto) return;
+    sel.innerHTML = ANOS.map((ano) => `<option value="${esc(ano)}">${esc(ano)} ano</option>`).join("");
+    sel.dataset.pronto = "1";
+  }
+
+  function anoEnsinoEscolhido() {
+    const sel = $("matAnoEnsino");
+    return anoEnsinoValido(sel && sel.value) || ANOS[0];
+  }
+
+  function desenharListaApostilas(itens) {
+    const lista = $("matLista");
+    if (!lista) return;
+    const ano = anoEnsinoEscolhido();
+    const doAno = itens.filter((item) => item.ano === ano);
+    if (!doAno.length) {
+      lista.innerHTML = "<p>Nenhuma apostila foi enviada.</p>";
+      return;
+    }
+    lista.innerHTML = doAno.map((item) => {
+      if (item.origem === "catalogo") {
+        const href = hrefCatalogo(item);
+        const link = href
+          ? `<a class="capa-btn" href="${esc(href)}" download>Baixar</a>`
+          : "";
+        return `<div class="mat-item"><span>${esc(item.nome)}</span>${link}</div>`;
+      }
+      return `<div class="mat-item"><span>${esc(item.nome)}</span><button type="button" class="capa-btn" data-baixar="${esc(item.id)}">Baixar</button></div>`;
+    }).join("");
+  }
+
+  function atualizarApostilas() {
+    preencherAnoEnsino();
+    const gestao = $("matGestao");
+    if (gestao) gestao.hidden = !podeEnviarMaterial();
+    desenharListaApostilas(materiaisVisiveis().itens);
   }
 
   function abrirPaginaMaterial(chave) {
     const item = MATERIAIS[chave];
-    if (!item) return;
+    if (!item || !lerSessaoMaterial()) return;
     if ($("matPaginaTitulo")) $("matPaginaTitulo").textContent = item.titulo;
-    if ($("matPaginaTexto")) $("matPaginaTexto").textContent = item.texto;
+    const texto = $("matPaginaTexto");
+    const painel = $("matApostilasPainel");
+    if (chave === "apostilas") {
+      if (texto) texto.hidden = true;
+      if (painel) painel.hidden = false;
+      atualizarApostilas();
+    } else {
+      if (painel) painel.hidden = true;
+      if (texto) {
+        texto.hidden = false;
+        texto.textContent = item.texto || "";
+      }
+    }
     if ($("matOpcoes")) $("matOpcoes").hidden = true;
     if ($("matPagina")) $("matPagina").hidden = false;
   }
@@ -1205,9 +1380,14 @@
         if (erro) erro.textContent = "Login ou senha incorretos.";
         return;
       }
-      materialMestre = !!item.mestre;
       if (item.mestre && window.gravarSessaoMestre) window.gravarSessaoMestre(item.login);
-      else sessionStorage.setItem(CHAVE_MATERIAL, JSON.stringify({ login: item.login, escola: item.escola || "" }));
+      else {
+        sessionStorage.setItem(CHAVE_MATERIAL, JSON.stringify({
+          login: item.login,
+          escola: item.escola || "",
+          formador: !!item.formador,
+        }));
+      }
       if (senhaEl) senhaEl.value = "";
       mostrarOpcoesMaterial();
     } finally {
@@ -1216,15 +1396,87 @@
   }
 
   function sairMaterial() {
-    if (materialMestre && window.sairSessaoMestre) window.sairSessaoMestre();
+    const sessaoMaterial = lerSessaoMaterial();
+    if (sessaoMaterial && sessaoMaterial.mestre && window.sairSessaoMestre) window.sairSessaoMestre();
     else {
       try { sessionStorage.removeItem(CHAVE_MATERIAL); } catch (e) { /* volta ao login */ }
     }
-    materialMestre = false;
     if ($("matSenhaCampo")) $("matSenhaCampo").value = "";
     if ($("matLoginCampo")) $("matLoginCampo").value = "";
     if ($("matErro")) $("matErro").textContent = "";
     mostrarLoginMaterial();
+  }
+
+  async function enviarApostila(ev) {
+    ev.preventDefault();
+    if (!podeEnviarMaterial()) return;
+    const nomeEl = $("matEnvioNome");
+    const arquivoEl = $("matEnvioArquivo");
+    const msg = $("matEnvioMsg");
+    const botao = ev.currentTarget.querySelector("button[type='submit']");
+    const ano = anoEnsinoEscolhido();
+    const nome = nomeEl ? nomeEl.value.trim() : "";
+    const arquivo = arquivoEl && arquivoEl.files ? arquivoEl.files[0] : null;
+    if (msg) {
+      msg.textContent = "";
+      msg.className = "res-erro";
+    }
+    if (!anoEnsinoValido(ano)) return;
+    if (!nome) {
+      if (msg) msg.textContent = "Informe o nome.";
+      return;
+    }
+    if (!arquivo) {
+      if (msg) msg.textContent = "Escolha o arquivo.";
+      return;
+    }
+    const meta = lerMetaMateriais();
+    const id = "ap-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    if (botao) botao.disabled = true;
+    try {
+      await guardarArquivoLocal(id, arquivo);
+      meta.itens.push({
+        id,
+        area: "apostilas",
+        ano,
+        nome: nomeComExtensao(nome, arquivo),
+        origem: "local",
+      });
+      gravarMetaMateriais(meta);
+      if (nomeEl) nomeEl.value = "";
+      if (arquivoEl) arquivoEl.value = "";
+      if (msg) {
+        msg.className = "mat-ok";
+        msg.textContent = "Apostila enviada.";
+      }
+      atualizarApostilas();
+    } catch (e) {
+      if (msg) msg.textContent = "Não foi possível enviar o arquivo.";
+    } finally {
+      if (botao) botao.disabled = false;
+    }
+  }
+
+  async function baixarApostilaLocal(id) {
+    const item = lerMetaMateriais().itens.find((entrada) => entrada.id === id);
+    const aviso = $("matListaMsg");
+    if (aviso) aviso.textContent = "";
+    if (!item) return;
+    try {
+      const blob = await lerArquivoLocal(id);
+      if (!blob) throw new Error("ausente");
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = item.nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (e) {
+      const aviso = $("matListaMsg");
+      if (aviso) aviso.textContent = "Não foi possível baixar este arquivo neste navegador.";
+    }
   }
 
   function ligarMaterial() {
@@ -1242,7 +1494,20 @@
     if (banco) banco.addEventListener("click", () => abrirPaginaMaterial("banco"));
     const voltar = $("matPaginaVoltar");
     if (voltar) voltar.addEventListener("click", mostrarOpcoesMaterial);
-    mostrarLoginMaterial();
+    const anoEnsino = $("matAnoEnsino");
+    if (anoEnsino) anoEnsino.addEventListener("change", atualizarApostilas);
+    const envioForm = $("matEnvioForm");
+    if (envioForm) envioForm.addEventListener("submit", enviarApostila);
+    const lista = $("matLista");
+    if (lista) {
+      lista.addEventListener("click", (ev) => {
+        const botao = ev.target.closest("[data-baixar]");
+        if (!botao) return;
+        baixarApostilaLocal(botao.getAttribute("data-baixar"));
+      });
+    }
+    if (lerSessaoMaterial()) mostrarOpcoesMaterial();
+    else mostrarLoginMaterial();
   }
 
   function pedirSenhaLeitura() {
